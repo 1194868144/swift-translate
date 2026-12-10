@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>SwiftTranslate 设置</title>
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <div class="container">
+    <header class="topbar">
+      <div>
+        <h1>SwiftTranslate 设置</h1>
+        <p>高并发 · 微任务攒批 · SSE 流式渲染 · 内联占位符保护 · IndexedDB 持久化缓存</p>
+      </div>
+      <div class="save-state" id="saveState">已自动保存</div>
+    </header>
+
+    <section class="card">
+      <h2>1. 翻译引擎与 API 配置</h2>
+      <div class="tabs" id="engineTabs"></div>
+
+      <div class="grid-2" id="engineForm">
+        <div class="field">
+          <label for="engProtocol">接口协议</label>
+          <select id="engProtocol">
+            <option value="chat">OpenAI Chat Completions (/v1/chat/completions)</option>
+            <option value="responses">OpenAI Responses API (/v1/responses)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="engBaseUrl">接口地址 (Base URL，一般以 /v1 结尾)</label>
+          <input id="engBaseUrl" type="url" placeholder="https://api.openai.com/v1">
+        </div>
+        <div class="field">
+          <label for="engApiKey">API Key</label>
+          <input id="engApiKey" type="password" placeholder="sk-...">
+        </div>
+        <div class="field">
+          <label for="engModel">模型名称</label>
+          <div class="inline-row">
+            <input id="engModel" type="text" placeholder="gpt-4o-mini">
+            <button type="button" class="btn-secondary" id="detectModelsBtn">拉取模型</button>
+          </div>
+          <div class="model-chips" id="modelChips"></div>
+        </div>
+        <div class="field">
+          <label class="checkbox-label">
+            <input id="engRewriteUa" type="checkbox">
+            <span>中转站客户端 UA 白名单改写（DNR 网络层注入）</span>
+          </label>
+          <input id="engUserAgent" type="text" placeholder="DeepSeek-Harness/1.0">
+        </div>
+        <div class="field action-end">
+          <button type="button" class="btn-primary" id="useEngineBtn">设为当前默认引擎</button>
+          <button type="button" class="btn-secondary" id="testEngineBtn">测试连通性</button>
+        </div>
+      </div>
+      <div class="feedback" id="engineFeedback"></div>
+    </section>
+
+    <section class="card">
+      <h2>2. 并发与防限流调优（TPM 省流 + 429 自动退避）</h2>
+      <div class="grid-2">
+        <div class="field">
+          <label for="perfConcurrency">最大并发请求数 (<span id="concurrencyVal">4</span>)</label>
+          <input id="perfConcurrency" type="range" min="1" max="20" step="1">
+          <small>共享中转站/TPM 较紧时建议 2–4；独立高额度 Key 可调至 6–12。</small>
+        </div>
+        <div class="field">
+          <label for="perfBatchSize">单批最多合并段落数 (<span id="batchSizeVal">4</span>)</label>
+          <input id="perfBatchSize" type="range" min="1" max="12" step="1">
+          <small>每批至少合并多段可显著减少重复发送提示词带来的 TPM 消耗。</small>
+        </div>
+        <div class="field">
+          <label for="perfMaxChars">单批最大字符预算 (<span id="maxCharsVal">2400</span>)</label>
+          <input id="perfMaxChars" type="range" min="400" max="8000" step="200">
+        </div>
+        <div class="field">
+          <label for="perfMinGap">请求发车间隔 (<span id="minGapVal">120</span> ms)</label>
+          <input id="perfMinGap" type="range" min="0" max="1000" step="20">
+          <small>错开同毫秒突发并发，有效缓解 <code>resource pool tpm exhausted</code>。</small>
+        </div>
+        <div class="field">
+          <label for="perfRetries429">429 限流自动冷却重试次数</label>
+          <select id="perfRetries429">
+            <option value="0">0 次（不重试）</option>
+            <option value="1">1 次</option>
+            <option value="2">2 次</option>
+            <option value="3">3 次（推荐）</option>
+            <option value="5">5 次</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="perfReasoning">推理模型思考开销 (Responses API)</label>
+          <select id="perfReasoning">
+            <option value="minimal">minimal（最快首字）</option>
+            <option value="low">low</option>
+            <option value="medium">medium</option>
+            <option value="none">不发送 reasoning 字段</option>
+          </select>
+        </div>
+        <div class="field">
+          <label class="checkbox-label">
+            <input id="perfAdaptive" type="checkbox">
+            <span>自适应拆批（兼顾首屏并发与每批至少 2 段省 TPM）</span>
+          </label>
+        </div>
+        <div class="field">
+          <label class="checkbox-label">
+            <input id="perfStream" type="checkbox">
+            <span>SSE 流式边译边显（无需等整批生成结束）</span>
+          </label>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>3. 语言、样式与提示词</h2>
+      <div class="grid-2">
+        <div class="field">
+          <label for="targetLanguage">目标语言</label>
+          <select id="targetLanguage"></select>
+        </div>
+        <div class="field">
+          <label for="displayMode">默认显示模式</label>
+          <select id="displayMode"></select>
+        </div>
+        <div class="field">
+          <label for="stylePreset">译文样式预设</label>
+          <select id="stylePreset"></select>
+        </div>
+        <div class="field">
+          <label for="aiTemp">模型温度 (Temperature: <span id="tempVal">0.2</span>)</label>
+          <input id="aiTemp" type="range" min="0" max="1.2" step="0.1">
+        </div>
+      </div>
+      <div class="field" style="margin-top: 12px;">
+        <label for="aiPrompt">系统提示词（支持 <code>{{target}}</code>、<code>{{source}}</code> 变量）</label>
+        <textarea id="aiPrompt" rows="4"></textarea>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>4. 持久化缓存与站点规则</h2>
+      <div class="grid-2">
+        <div class="field">
+          <label class="checkbox-label">
+            <input id="cacheEnabled" type="checkbox">
+            <span>启用 IndexedDB 持久化缓存（跨重启复用，二次打开秒出）</span>
+          </label>
+          <div class="inline-row" style="margin-top: 8px;">
+            <span id="cacheStatsText" class="muted">正在读取缓存统计…</span>
+            <button type="button" class="btn-secondary" id="clearCacheBtn">清空缓存</button>
+          </div>
+        </div>
+        <div class="field">
+          <label class="checkbox-label">
+            <input id="showFloatingButton" type="checkbox">
+            <span>在网页右侧显示悬浮翻译按钮 (Alt+T)</span>
+          </label>
+          <label class="checkbox-label" style="margin-top: 8px;">
+            <input id="autoTranslate" type="checkbox">
+            <span>打开外语网页时自动开启整页翻译</span>
+          </label>
+          <label class="checkbox-label" style="margin-top: 8px;">
+            <input id="selectionEnabled" type="checkbox">
+            <span>启用划词取义（单词带语境词典释义，长句流式翻译）</span>
+          </label>
+          <div style="margin-top: 8px;">
+            <label for="selectionTriggerMode" style="display:block;margin-bottom:4px;">划词触发方式</label>
+            <select id="selectionTriggerMode">
+              <option value="icon">划词后显示「译」图标，点击取义（推荐）</option>
+              <option value="auto">划词后直接弹出取义卡片</option>
+              <option value="shortcut">仅快捷键 Alt+Shift+T 或右键菜单触发</option>
+            </select>
+          </div>
+        </div>
+        <div class="field">
+          <label for="blacklist">域名黑名单（每行或逗号分隔，永不自动翻译）</label>
+          <textarea id="blacklist" rows="3" placeholder="localhost&#10;internal.example.com"></textarea>
+        </div>
+        <div class="field">
+          <label for="alwaysTranslate">始终自动翻译域名（每行或逗号分隔）</label>
+          <textarea id="alwaysTranslate" rows="3" placeholder="news.ycombinator.com&#10;github.com"></textarea>
+        </div>
+      </div>
+    </section>
+  </div>
+  <script type="module" src="options.js"></script>
+</body>
+</html>

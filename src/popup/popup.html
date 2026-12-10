@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>SwiftTranslate</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="panel">
+    <header class="header">
+      <div>
+        <div class="title">SwiftTranslate</div>
+        <div class="subtitle" id="statusBadge">就绪 · 高并发流式</div>
+      </div>
+      <button class="btn-primary" id="toggleBtn" type="button">开启翻译</button>
+    </header>
+
+    <div class="field">
+      <label for="activeEngine">翻译引擎</label>
+      <select id="activeEngine">
+        <option value="openai">OpenAI / 兼容接口</option>
+        <option value="deepseek">DeepSeek</option>
+        <option value="relay">Responses 中转站（星驰等）</option>
+        <option value="custom">自定义 / 本地模型</option>
+      </select>
+    </div>
+
+    <div class="field">
+      <label for="targetLanguage">目标语言</label>
+      <select id="targetLanguage"></select>
+    </div>
+
+    <div class="field">
+      <label for="displayMode">显示模式</label>
+      <select id="displayMode">
+        <option value="bilingual">双语对照</option>
+        <option value="translation">仅译文</option>
+        <option value="hover">悬停显示</option>
+      </select>
+    </div>
+
+    <div class="row-actions">
+      <button class="btn-ghost" id="openOptionsBtn" type="button">引擎配置 &amp; 并发调优 →</button>
+    </div>
+  </div>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

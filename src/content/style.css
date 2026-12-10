@@ -1,0 +1,234 @@
+:root {
+  --st-fs: 1em;
+  --st-lh: 1.7;
+  --st-op: 0.92;
+  --st-accent: #007AFF;
+}
+
+.st-translation {
+  display: block;
+  margin: 6px 0 12px;
+  font-size: var(--st-fs);
+  line-height: var(--st-lh);
+  opacity: var(--st-op);
+  color: inherit;
+  word-break: break-word;
+  transition: opacity 0.16s ease;
+}
+
+.st-translation.st-pending {
+  opacity: 0.55;
+  font-size: 0.9em;
+}
+
+.st-translation.st-streaming {
+  opacity: var(--st-op);
+}
+
+.st-translation.st-error {
+  color: #dc2626;
+  font-size: 0.88em;
+  opacity: 0.95;
+}
+
+/* Presets */
+.st-preset-underline {
+  padding-bottom: 3px;
+  border-bottom: 1.5px dashed color-mix(in srgb, var(--st-accent) 45%, transparent);
+}
+
+.st-preset-divider {
+  padding-left: 10px;
+  border-left: 2.5px solid color-mix(in srgb, var(--st-accent) 65%, transparent);
+}
+
+.st-preset-card {
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--st-accent) 8%, transparent);
+}
+
+.st-preset-quote {
+  padding: 4px 12px;
+  border-left: 4px solid var(--st-accent);
+  background: color-mix(in srgb, var(--st-accent) 5%, transparent);
+}
+
+.st-preset-highlight {
+  padding: 3px 6px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--st-accent) 14%, transparent);
+}
+
+.st-preset-faded {
+  opacity: 0.72;
+}
+
+.st-preset-plain {
+  border: none;
+  padding: 0;
+}
+
+/* Hover display mode */
+.st-hover-hidden {
+  opacity: 0 !important;
+  max-height: 0;
+  margin: 0 !important;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.st-hover-visible {
+  opacity: var(--st-op) !important;
+  max-height: 2000px;
+  margin: 6px 0 12px !important;
+  pointer-events: auto;
+}
+
+/* Floating toggle pill */
+.st-dock-btn {
+  position: fixed;
+  right: 14px;
+  z-index: 2147483645;
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  border: 1px solid rgba(0, 0, 0, 0.1);
+  background: rgba(255, 255, 255, 0.92);
+  color: #1f2937;
+  font: 600 13px/1 system-ui, -apple-system, sans-serif;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.14);
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  transition: transform 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.st-dock-btn:hover {
+  transform: scale(1.06);
+}
+
+.st-dock-btn.st-dock-active {
+  background: var(--st-accent);
+  color: #ffffff;
+  border-color: transparent;
+}
+
+/* Selection lookup trigger & popup card */
+.st-sel-trigger {
+  position: fixed;
+  z-index: 2147483646;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  background: #ffffff;
+  color: var(--st-accent);
+  font: 700 12px/1 system-ui, -apple-system, sans-serif;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16);
+  cursor: pointer;
+  transition: transform 0.12s ease;
+}
+
+.st-sel-trigger:hover {
+  transform: scale(1.1);
+}
+
+.st-lookup-card {
+  position: fixed;
+  z-index: 2147483647;
+  width: min(360px, calc(100vw - 20px));
+  max-height: min(320px, calc(100vh - 24px));
+  display: flex;
+  flex-direction: column;
+  border-radius: 12px;
+  border: 1px solid rgba(128, 128, 128, 0.24);
+  background: #ffffff;
+  color: #111827;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.2);
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  overflow: hidden;
+}
+
+@media (prefers-color-scheme: dark) {
+  .st-sel-trigger {
+    background: #1f232b;
+    border-color: rgba(255, 255, 255, 0.16);
+  }
+  .st-lookup-card {
+    background: #1b1f27;
+    color: #f3f4f6;
+    border-color: rgba(255, 255, 255, 0.14);
+  }
+}
+
+.st-lookup-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  border-bottom: 1px solid rgba(128, 128, 128, 0.16);
+  font-size: 12px;
+}
+
+.st-lookup-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.st-lookup-badge {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--st-accent) 14%, transparent);
+  color: var(--st-accent);
+  font-weight: 600;
+  font-size: 11px;
+}
+
+.st-lookup-source {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.72;
+}
+
+.st-lookup-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.st-lookup-icon-btn {
+  border: none;
+  background: transparent;
+  color: inherit;
+  opacity: 0.72;
+  font-size: 12px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.st-lookup-icon-btn:hover {
+  opacity: 1;
+  background: rgba(128, 128, 128, 0.14);
+}
+
+.st-lookup-body {
+  padding: 11px 13px;
+  font-size: 13.5px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-y: auto;
+  word-break: break-word;
+}
+
+.st-lookup-body.st-lookup-loading {
+  opacity: 0.6;
+}
