@@ -63,6 +63,14 @@ body {
   font-weight: 600;
 }
 
+.save-state.is-saving {
+  color: var(--muted);
+}
+
+.save-state.is-error {
+  color: #ef4444;
+}
+
 .card {
   background: var(--card);
   border: 1px solid var(--border);
@@ -101,6 +109,11 @@ body {
 .tab-btn.is-active-engine::after {
   content: " · 使用中";
   color: var(--accent);
+}
+
+.tab-btn.is-configured:not(.is-active-engine)::after {
+  content: " · 已配 Key";
+  color: #10b981;
 }
 
 .grid-2 {
@@ -212,6 +225,10 @@ textarea {
 
 .feedback.ok {
   color: #10b981;
+}
+
+.feedback.warn {
+  color: #d97706;
 }
 
 .feedback.err {

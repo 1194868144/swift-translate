@@ -5,12 +5,77 @@ import {
   ENGINE_PRESETS,
   toList
 } from '../shared/defaults.js';
-import { loadSettings, saveSettings } from '../shared/storage.js';
+import {
+  loadSettings,
+  patchSettings,
+  saveSettings,
+  onSettingsChanged,
+  sanitizeSettingsForExport,
+  parseImportedSettings
+} from '../shared/storage.js';
 
 let settings = null;
 let editingEngineId = 'openai';
+let saveTimer = null;
+let inFlightSave = Promise.resolve();
+const pendingOps = [];
 
 const el = id => document.getElementById(id);
+
+function setSaveState(text, state = '') {
+  const node = el('saveState');
+  node.textContent = text;
+  node.className = state === 'error'
+    ? 'save-state is-error'
+    : state === 'saving'
+      ? 'save-state is-saving'
+      : 'save-state';
+}
+
+function setFeedback(text, kind = '') {
+  const node = el('engineFeedback');
+  node.textContent = text;
+  node.className = `feedback ${kind}`.trim();
+}
+
+function setBackupFeedback(text, kind = '') {
+  const node = el('backupFeedback');
+  if (!node) return;
+  node.textContent = text;
+  node.className = `feedback ${kind}`.trim();
+}
+
+function isEngineConfigured(cfg) {
+  return Boolean(String(cfg?.apiKey || '').trim());
+}
+
+function isLocalEngine(cfg) {
+  return /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\b/i.test(String(cfg?.baseUrl || '').trim());
+}
+
+function pickInitialEditingEngine(cfg) {
+  const active = cfg.engines[cfg.activeEngine];
+  if (isEngineConfigured(active) || (cfg.activeEngine === 'custom' && isLocalEngine(active))) {
+    return cfg.activeEngine;
+  }
+  const firstConfigured = Object.keys(ENGINE_PRESETS).find(id => isEngineConfigured(cfg.engines[id]));
+  return firstConfigured || cfg.activeEngine;
+}
+
+function showActiveEngineHintIfNeeded() {
+  const activeCfg = settings.engines[settings.activeEngine];
+  if (isEngineConfigured(activeCfg) || (settings.activeEngine === 'custom' && isLocalEngine(activeCfg))) {
+    return;
+  }
+  const configuredOthers = Object.keys(ENGINE_PRESETS).filter(id => isEngineConfigured(settings.engines[id]));
+  if (!configuredOthers.length) return;
+  const activeName = ENGINE_PRESETS[settings.activeEngine].name;
+  const names = configuredOthers.map(id => ENGINE_PRESETS[id].name).join('、');
+  setFeedback(
+    `提示：当前默认引擎「${activeName}」未填写 API Key，但「${names}」已保存 Key；如需使用请切到对应标签并点击「设为当前默认引擎」。`,
+    'warn'
+  );
+}
 
 function populateSelects() {
   for (const lang of LANGUAGES) {
@@ -42,6 +107,7 @@ function renderTabs() {
     btn.className = 'tab-btn';
     if (id === editingEngineId) btn.classList.add('is-selected');
     if (id === settings.activeEngine) btn.classList.add('is-active-engine');
+    if (isEngineConfigured(settings.engines[id])) btn.classList.add('is-configured');
     btn.textContent = ENGINE_PRESETS[id].name;
     btn.addEventListener('click', () => {
       editingEngineId = id;
@@ -49,6 +115,7 @@ function renderTabs() {
       renderEngineForm();
       el('modelChips').innerHTML = '';
       setFeedback('');
+      showActiveEngineHintIfNeeded();
     });
     wrap.appendChild(btn);
   }
@@ -65,52 +132,84 @@ function renderEngineForm() {
   el('engUserAgent').disabled = !cfg.rewriteUa;
 }
 
-function renderAll() {
+function renderAll({ skipActiveInput = false } = {}) {
+  const activeEl = skipActiveInput ? document.activeElement : null;
+  const setIfIdle = (id, assign) => {
+    const node = el(id);
+    if (!node || node === activeEl) return;
+    assign(node);
+  };
+
   renderTabs();
-  renderEngineForm();
-  el('perfConcurrency').value = settings.performance.concurrency;
+  if (!activeEl || !['engProtocol', 'engBaseUrl', 'engApiKey', 'engModel', 'engRewriteUa', 'engUserAgent'].includes(activeEl.id)) {
+    renderEngineForm();
+  }
+  setIfIdle('perfConcurrency', n => { n.value = settings.performance.concurrency; });
   el('concurrencyVal').textContent = settings.performance.concurrency;
-  el('perfBatchSize').value = settings.performance.batchSize;
+  setIfIdle('perfBatchSize', n => { n.value = settings.performance.batchSize; });
   el('batchSizeVal').textContent = settings.performance.batchSize;
-  el('perfMaxChars').value = settings.performance.maxBatchChars;
+  setIfIdle('perfMaxChars', n => { n.value = settings.performance.maxBatchChars; });
   el('maxCharsVal').textContent = settings.performance.maxBatchChars;
-  el('perfMinGap').value = settings.performance.minLaunchGapMs;
+  setIfIdle('perfMinGap', n => { n.value = settings.performance.minLaunchGapMs; });
   el('minGapVal').textContent = settings.performance.minLaunchGapMs;
-  el('perfRetries429').value = String(settings.performance.maxRetries429);
-  el('perfReasoning').value = settings.performance.reasoningEffort;
-  el('perfAdaptive').checked = settings.performance.adaptiveSplit;
-  el('perfStream').checked = settings.performance.streamRender;
+  setIfIdle('perfRetries429', n => { n.value = String(settings.performance.maxRetries429); });
+  setIfIdle('perfReasoning', n => { n.value = settings.performance.reasoningEffort; });
+  setIfIdle('perfAdaptive', n => { n.checked = settings.performance.adaptiveSplit; });
+  setIfIdle('perfStream', n => { n.checked = settings.performance.streamRender; });
 
-  el('targetLanguage').value = settings.targetLanguage;
-  el('displayMode').value = settings.displayMode;
-  el('stylePreset').value = settings.style.preset;
-  el('aiTemp').value = settings.ai.temperature;
+  setIfIdle('targetLanguage', n => { n.value = settings.targetLanguage; });
+  setIfIdle('displayMode', n => { n.value = settings.displayMode; });
+  setIfIdle('stylePreset', n => { n.value = settings.style.preset; });
+  setIfIdle('aiTemp', n => { n.value = settings.ai.temperature; });
   el('tempVal').textContent = settings.ai.temperature;
-  el('aiPrompt').value = settings.ai.prompt;
+  setIfIdle('aiPrompt', n => { n.value = settings.ai.prompt; });
 
-  el('cacheEnabled').checked = settings.cache.enabled;
-  el('showFloatingButton').checked = settings.ui.showFloatingButton;
-  el('autoTranslate').checked = settings.autoTranslate;
-  el('selectionEnabled').checked = settings.selection.enabled;
-  el('selectionTriggerMode').value = settings.selection.triggerMode;
-  el('blacklist').value = (settings.siteRules.blacklist || []).join('\n');
-  el('alwaysTranslate').value = (settings.siteRules.alwaysTranslate || []).join('\n');
+  setIfIdle('cacheEnabled', n => { n.checked = settings.cache.enabled; });
+  setIfIdle('showFloatingButton', n => { n.checked = settings.ui.showFloatingButton; });
+  setIfIdle('autoTranslate', n => { n.checked = settings.autoTranslate; });
+  setIfIdle('selectionEnabled', n => { n.checked = settings.selection.enabled; });
+  setIfIdle('selectionTriggerMode', n => { n.value = settings.selection.triggerMode; });
+  setIfIdle('blacklist', n => { n.value = (settings.siteRules.blacklist || []).join('\n'); });
+  setIfIdle('alwaysTranslate', n => { n.value = (settings.siteRules.alwaysTranslate || []).join('\n'); });
 }
 
-let saveTimer = null;
-async function persist() {
-  el('saveState').textContent = '保存中…';
+function flushSave() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(async () => {
-    settings = await saveSettings(settings);
-    el('saveState').textContent = '已保存';
-  }, 120);
+  saveTimer = null;
+  if (!pendingOps.length) return inFlightSave;
+
+  const ops = pendingOps.splice(0);
+  setSaveState('保存中…', 'saving');
+  const run = inFlightSave.catch(() => {}).then(async () => {
+    try {
+      const saved = await patchSettings(current => {
+        for (const op of ops) op(current);
+        return current;
+      });
+      settings = saved;
+      renderTabs();
+      if (!pendingOps.length) setSaveState('已保存');
+      return saved;
+    } catch (error) {
+      pendingOps.unshift(...ops);
+      setSaveState(`保存失败：${error?.message || '写入本地存储失败'}`, 'error');
+      throw error;
+    }
+  });
+  inFlightSave = run.catch(() => {});
+  return run;
 }
 
-function setFeedback(text, kind = '') {
-  const node = el('engineFeedback');
-  node.textContent = text;
-  node.className = `feedback ${kind}`.trim();
+function commitChange(mutator, { immediate = false } = {}) {
+  mutator(settings);
+  pendingOps.push(mutator);
+  setSaveState('保存中…', 'saving');
+  if (immediate) return flushSave();
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    flushSave().catch(() => {});
+  }, 120);
+  return inFlightSave;
 }
 
 function collectEngineDraft() {
@@ -126,31 +225,53 @@ function collectEngineDraft() {
 }
 
 function bindEvents() {
-  const updateEngine = () => {
-    settings.engines[editingEngineId] = collectEngineDraft();
-    el('engUserAgent').disabled = !settings.engines[editingEngineId].rewriteUa;
-    persist();
+  const updateEngine = (immediate = false) => {
+    const targetId = editingEngineId;
+    const draft = collectEngineDraft();
+    el('engUserAgent').disabled = !draft.rewriteUa;
+    commitChange(s => {
+      s.engines[targetId] = { ...s.engines[targetId], ...draft };
+    }, { immediate });
+    renderTabs();
   };
-  ['engProtocol', 'engBaseUrl', 'engApiKey', 'engModel', 'engRewriteUa', 'engUserAgent'].forEach(id => {
-    el(id).addEventListener('input', updateEngine);
-    el(id).addEventListener('change', updateEngine);
+  ['engBaseUrl', 'engApiKey', 'engModel', 'engUserAgent'].forEach(id => {
+    el(id).addEventListener('input', () => updateEngine(false));
+    el(id).addEventListener('change', () => updateEngine(true));
+  });
+  ['engProtocol', 'engRewriteUa'].forEach(id => {
+    el(id).addEventListener('change', () => updateEngine(true));
   });
 
-  el('useEngineBtn').addEventListener('click', () => {
-    settings.activeEngine = editingEngineId;
-    renderTabs();
-    persist();
-    setFeedback(`已切换默认引擎为「${ENGINE_PRESETS[editingEngineId].name}」`, 'ok');
+  el('useEngineBtn').addEventListener('click', async () => {
+    const targetId = editingEngineId;
+    const draft = collectEngineDraft();
+    try {
+      await commitChange(s => {
+        s.engines[targetId] = { ...s.engines[targetId], ...draft };
+        s.activeEngine = targetId;
+      }, { immediate: true });
+      renderTabs();
+      setFeedback(`已切换默认引擎为「${ENGINE_PRESETS[targetId].name}」`, 'ok');
+    } catch (err) {
+      setFeedback(`切换失败：${err?.message || '无法保存设置'}`, 'err');
+    }
   });
 
   el('testEngineBtn').addEventListener('click', async () => {
+    const targetId = editingEngineId;
     const draft = collectEngineDraft();
-    settings.engines[editingEngineId] = draft;
-    await saveSettings(settings);
+    try {
+      await commitChange(s => {
+        s.engines[targetId] = { ...s.engines[targetId], ...draft };
+      }, { immediate: true });
+    } catch (err) {
+      setFeedback(`保存配置失败：${err?.message || '写入异常'}`, 'err');
+      return;
+    }
     setFeedback('正在测试连接与流式返回…');
     const res = await chrome.runtime.sendMessage({
       type: 'test-engine',
-      engineId: editingEngineId,
+      engineId: targetId,
       engineConfig: draft
     });
     if (res?.error) setFeedback(`测试失败：${res.error}`, 'err');
@@ -179,103 +300,161 @@ function bindEvents() {
       chip.textContent = model;
       chip.addEventListener('click', () => {
         el('engModel').value = model;
-        updateEngine();
+        updateEngine(true);
       });
       chips.appendChild(chip);
     }
   });
 
   el('perfConcurrency').addEventListener('input', e => {
-    settings.performance.concurrency = Number(e.target.value);
+    const val = Number(e.target.value);
     el('concurrencyVal').textContent = e.target.value;
-    persist();
+    commitChange(s => { s.performance.concurrency = val; });
   });
   el('perfBatchSize').addEventListener('input', e => {
-    settings.performance.batchSize = Number(e.target.value);
+    const val = Number(e.target.value);
     el('batchSizeVal').textContent = e.target.value;
-    persist();
+    commitChange(s => { s.performance.batchSize = val; });
   });
   el('perfMaxChars').addEventListener('input', e => {
-    settings.performance.maxBatchChars = Number(e.target.value);
+    const val = Number(e.target.value);
     el('maxCharsVal').textContent = e.target.value;
-    persist();
+    commitChange(s => { s.performance.maxBatchChars = val; });
   });
   el('perfMinGap').addEventListener('input', e => {
-    settings.performance.minLaunchGapMs = Number(e.target.value);
+    const val = Number(e.target.value);
     el('minGapVal').textContent = e.target.value;
-    persist();
+    commitChange(s => { s.performance.minLaunchGapMs = val; });
   });
   el('perfRetries429').addEventListener('change', e => {
-    settings.performance.maxRetries429 = Number(e.target.value);
-    persist();
+    const val = Number(e.target.value);
+    commitChange(s => { s.performance.maxRetries429 = val; }, { immediate: true });
   });
   el('perfReasoning').addEventListener('change', e => {
-    settings.performance.reasoningEffort = e.target.value;
-    persist();
+    const val = e.target.value;
+    commitChange(s => { s.performance.reasoningEffort = val; }, { immediate: true });
   });
   el('perfAdaptive').addEventListener('change', e => {
-    settings.performance.adaptiveSplit = e.target.checked;
-    persist();
+    const val = e.target.checked;
+    commitChange(s => { s.performance.adaptiveSplit = val; }, { immediate: true });
   });
   el('perfStream').addEventListener('change', e => {
-    settings.performance.streamRender = e.target.checked;
-    persist();
+    const val = e.target.checked;
+    commitChange(s => { s.performance.streamRender = val; }, { immediate: true });
   });
 
   el('targetLanguage').addEventListener('change', e => {
-    settings.targetLanguage = e.target.value;
-    persist();
+    const val = e.target.value;
+    commitChange(s => { s.targetLanguage = val; }, { immediate: true });
   });
   el('displayMode').addEventListener('change', e => {
-    settings.displayMode = e.target.value;
-    persist();
+    const val = e.target.value;
+    commitChange(s => { s.displayMode = val; }, { immediate: true });
   });
   el('stylePreset').addEventListener('change', e => {
-    settings.style.preset = e.target.value;
-    persist();
+    const val = e.target.value;
+    commitChange(s => { s.style.preset = val; }, { immediate: true });
   });
   el('aiTemp').addEventListener('input', e => {
-    settings.ai.temperature = Number(e.target.value);
+    const val = Number(e.target.value);
     el('tempVal').textContent = e.target.value;
-    persist();
+    commitChange(s => { s.ai.temperature = val; });
   });
   el('aiPrompt').addEventListener('input', e => {
-    settings.ai.prompt = e.target.value;
-    persist();
+    const val = e.target.value;
+    commitChange(s => { s.ai.prompt = val; });
   });
 
   el('cacheEnabled').addEventListener('change', e => {
-    settings.cache.enabled = e.target.checked;
-    persist();
+    const val = e.target.checked;
+    commitChange(s => { s.cache.enabled = val; }, { immediate: true });
   });
   el('showFloatingButton').addEventListener('change', e => {
-    settings.ui.showFloatingButton = e.target.checked;
-    persist();
+    const val = e.target.checked;
+    commitChange(s => { s.ui.showFloatingButton = val; }, { immediate: true });
   });
   el('autoTranslate').addEventListener('change', e => {
-    settings.autoTranslate = e.target.checked;
-    persist();
+    const val = e.target.checked;
+    commitChange(s => { s.autoTranslate = val; }, { immediate: true });
   });
   el('selectionEnabled').addEventListener('change', e => {
-    settings.selection.enabled = e.target.checked;
-    persist();
+    const val = e.target.checked;
+    commitChange(s => { s.selection.enabled = val; }, { immediate: true });
   });
   el('selectionTriggerMode').addEventListener('change', e => {
-    settings.selection.triggerMode = e.target.value;
-    persist();
+    const val = e.target.value;
+    commitChange(s => { s.selection.triggerMode = val; }, { immediate: true });
   });
   el('blacklist').addEventListener('input', e => {
-    settings.siteRules.blacklist = toList(e.target.value);
-    persist();
+    const list = toList(e.target.value);
+    commitChange(s => { s.siteRules.blacklist = list; });
   });
   el('alwaysTranslate').addEventListener('input', e => {
-    settings.siteRules.alwaysTranslate = toList(e.target.value);
-    persist();
+    const list = toList(e.target.value);
+    commitChange(s => { s.siteRules.alwaysTranslate = list; });
   });
 
   el('clearCacheBtn').addEventListener('click', async () => {
     await chrome.runtime.sendMessage({ type: 'clear-cache' });
     await refreshCacheStats();
+  });
+
+  el('exportConfigBtn')?.addEventListener('click', async () => {
+    try {
+      await flushSave();
+      const includeApiKeys = Boolean(el('exportIncludeKeys')?.checked);
+      const bundle = sanitizeSettingsForExport(settings, { includeApiKeys });
+      const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const stamp = new Date().toISOString().slice(0, 10);
+      a.href = url;
+      a.download = `swift-translate-backup-${stamp}.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setBackupFeedback(
+        includeApiKeys
+          ? '已导出完整配置（含 API Key），请勿分享给他人或上传公开仓库。'
+          : '已导出脱敏配置（已自动移除 API Key）。',
+        includeApiKeys ? 'warn' : 'ok'
+      );
+    } catch (err) {
+      setBackupFeedback(`导出失败：${err?.message || '未知错误'}`, 'err');
+    }
+  });
+
+  el('importConfigBtn')?.addEventListener('click', () => {
+    el('importConfigFile')?.click();
+  });
+
+  el('importConfigFile')?.addEventListener('change', async e => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      await flushSave();
+      const imported = parseImportedSettings(text, settings);
+      settings = await saveSettings(imported);
+      editingEngineId = pickInitialEditingEngine(settings);
+      renderAll();
+      setSaveState('已保存');
+      setBackupFeedback('配置导入成功，已写入本地存储。', 'ok');
+      showActiveEngineHintIfNeeded();
+    } catch (err) {
+      setBackupFeedback(`导入失败：${err?.message || '文件解析失败'}`, 'err');
+    }
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden' && pendingOps.length) {
+      flushSave().catch(() => {});
+    }
+  });
+  window.addEventListener('pagehide', () => {
+    if (pendingOps.length) {
+      flushSave().catch(() => {});
+    }
   });
 }
 
@@ -289,10 +468,17 @@ async function refreshCacheStats() {
 async function init() {
   populateSelects();
   settings = await loadSettings();
-  editingEngineId = settings.activeEngine;
+  editingEngineId = pickInitialEditingEngine(settings);
   renderAll();
+  showActiveEngineHintIfNeeded();
   bindEvents();
   refreshCacheStats();
+
+  onSettingsChanged(next => {
+    if (pendingOps.length) return;
+    settings = next;
+    renderAll({ skipActiveInput: true });
+  });
 }
 
 init();

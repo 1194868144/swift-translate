@@ -185,6 +185,25 @@
         </div>
       </div>
     </section>
+
+    <section class="card">
+      <h2>5. 本地安全与配置备份</h2>
+      <div class="grid-2">
+        <div class="field">
+          <small>出于密钥安全考虑，所有 API Key 仅保存在本机 <code>chrome.storage.local</code> 中，不会上传至浏览器云端同步。</small>
+          <label class="checkbox-label" style="margin-top: 6px;">
+            <input id="exportIncludeKeys" type="checkbox">
+            <span>导出时包含 API Key（默认脱敏；勾选后请妥善保管文件）</span>
+          </label>
+        </div>
+        <div class="field action-end">
+          <button type="button" class="btn-secondary" id="exportConfigBtn">导出配置 JSON</button>
+          <button type="button" class="btn-secondary" id="importConfigBtn">导入配置 JSON</button>
+          <input id="importConfigFile" type="file" accept="application/json,.json" hidden>
+        </div>
+      </div>
+      <div class="feedback" id="backupFeedback"></div>
+    </section>
   </div>
   <script type="module" src="options.js"></script>
 </body>

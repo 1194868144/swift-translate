@@ -4,15 +4,24 @@ import { AdaptiveScheduler } from './scheduler.js';
 import { translateBatchStream, lookupSelectionStream, testEngineConnection, detectModels, syncRelayUaRule } from './engines.js';
 
 let settingsCache = null;
+let settingsLoadPromise = null;
 const scheduler = new AdaptiveScheduler({ maxConcurrency: 4, minLaunchGapMs: 120 });
 
 async function getSettings() {
-  if (!settingsCache) {
-    settingsCache = await loadSettings();
-    scheduler.setMaxConcurrency(settingsCache.performance.concurrency);
-    scheduler.setMinLaunchGap(settingsCache.performance.minLaunchGapMs);
+  if (settingsCache) return settingsCache;
+  if (!settingsLoadPromise) {
+    settingsLoadPromise = loadSettings()
+      .then(loaded => {
+        settingsCache = loaded;
+        scheduler.setMaxConcurrency(loaded.performance.concurrency);
+        scheduler.setMinLaunchGap(loaded.performance.minLaunchGapMs);
+        return loaded;
+      })
+      .finally(() => {
+        settingsLoadPromise = null;
+      });
   }
-  return settingsCache;
+  return settingsLoadPromise;
 }
 
 onSettingsChanged(next => {
@@ -270,6 +279,10 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   }
 
   return false;
+});
+
+chrome.runtime.onStartup?.addListener?.(() => {
+  getSettings().then(s => syncRelayUaRule(s)).catch(() => {});
 });
 
 chrome.runtime.onInstalled.addListener(() => {
